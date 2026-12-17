@@ -693,4 +693,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 fs.mkdirSync(REPOS, { recursive: true });
-server.listen(PORT, () => console.log(`fargone-nur web+git on :${PORT} (repos: ${REPOS})`));
+// Localhost only: the only public ingress is the admin-gated platform proxy
+// at /admin/nur (Momo item 3 — no unauthenticated nur surface).
+server.listen(PORT, '127.0.0.1', () => console.log(`fargone-nur web+git on 127.0.0.1:${PORT} (repos: ${REPOS})`));

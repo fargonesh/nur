@@ -5,6 +5,10 @@ export const GIT =
 export const OAUTH =
   (import.meta.env.VITE_OAUTH_ORIGIN ?? 'https://fargone.sh').replace(/\/$/, '');
 export const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID ?? '';
+// Prefix for same-origin API calls. When the SPA is served behind the platform
+// admin console (e.g. /admin/nur), build with VITE_API_BASE=/admin/nur so all
+// API + git traffic stays behind the admin auth boundary.
+export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 
 export interface SessionUser {
   id: string;
@@ -221,7 +225,7 @@ export function setSession(s: Session | null) {
 }
 
 async function refresh(current: Session): Promise<Session | null> {
-  const r = await fetch('/api/oauth/token', {
+  const r = await fetch(`${API_BASE}/api/oauth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -239,7 +243,7 @@ async function refresh(current: Session): Promise<Session | null> {
 
 export async function api(path: string, options: RequestInit = {}) {
   const doFetch = (token?: string) =>
-    fetch(path, {
+    fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
         'content-type': 'application/json',
@@ -268,7 +272,7 @@ export async function get<T>(path: string): Promise<T> {
 }
 
 export async function getText(path: string): Promise<string> {
-  const r = await fetch(path);
+  const r = await fetch(`${API_BASE}${path}`);
   if (!r.ok) throw new Error(path);
   return r.text();
 }
@@ -283,7 +287,10 @@ export async function signIn() {
   if (!CLIENT_ID) throw new Error('VITE_OAUTH_CLIENT_ID is not configured');
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  const redirect = `${location.origin}/`;
+  // Path-aware so the provider returns the code to the SPA wherever it is
+  // mounted (standalone / or behind the platform at /admin/nur). The exact
+  // redirect URI must be registered on the OAuth client.
+  const redirect = `${location.origin}${location.pathname}`;
   const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
   sessionStorage.setItem('oauth-pkce', verifier);
   sessionStorage.setItem('oauth-state', state);
@@ -313,8 +320,8 @@ export async function handleOAuthCallback(): Promise<boolean> {
   // Consume the code immediately so reload/HMR/StrictMode can't replay it
   // (replay shows up as PKCE verification failed on the provider side).
   history.replaceState({}, '', location.pathname);
-  const redirect = `${location.origin}/`;
-  const tokenResponse = await fetch('/api/oauth/token', {
+  const redirect = `${location.origin}${location.pathname}`;
+  const tokenResponse = await fetch(`${API_BASE}/api/oauth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -327,7 +334,7 @@ export async function handleOAuthCallback(): Promise<boolean> {
   });
   if (!tokenResponse.ok) throw new Error(`OAuth token exchange failed: ${await tokenResponse.text()}`);
   const tokens = await tokenResponse.json();
-  const profileResponse = await fetch('/api/oauth/userinfo', {
+  const profileResponse = await fetch(`${API_BASE}/api/oauth/userinfo`, {
     headers: { authorization: `Bearer ${tokens.access_token}` },
   });
   if (!profileResponse.ok) throw new Error('Could not load OAuth profile');
